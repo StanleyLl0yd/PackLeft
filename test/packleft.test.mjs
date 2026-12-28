@@ -6,7 +6,7 @@ import vm from 'node:vm'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { transform, replacements, iconReplacements, layoutReplacements, zipStore, resolveTimestampMs } from '../scripts/build.mjs'
+import { transform, replacements, iconReplacements, layoutReplacements, refreshReplacements, zipStore, resolveTimestampMs } from '../scripts/build.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const header = '// PackLeft — remaining packages widget for Scriptable (AGPL-3.0-only)\n'
@@ -128,7 +128,8 @@ test('PackLeft.js differs from reference/MTS3.js only by allowed replacements', 
   assert.equal(scriptText.slice(0, scriptText.indexOf('\n') + 1), header)
   assert.equal(scriptText, transform(refText))
 
-  const allReplacements = [...replacements, ...iconReplacements, ...layoutReplacements]
+  assert.ok(refreshReplacements.length > 0, 'refreshReplacements is non-empty')
+  const allReplacements = [...replacements, ...iconReplacements, ...layoutReplacements, ...refreshReplacements]
   for (const entry of allReplacements) {
     assert.ok(Array.isArray(entry) && entry.length === 2, 'entry is a [from, to] pair')
     assert.equal(typeof entry[0], 'string')
@@ -140,9 +141,11 @@ test('PackLeft.js differs from reference/MTS3.js only by allowed replacements', 
   assert.equal(new Set(allFrom).size, allFrom.length, 'all from strings are unique across arrays')
 
   let out = refText
-  for (const [from, to] of [...replacements, ...iconReplacements, ...layoutReplacements]) {
-    assert.equal(out.split(from).length, 2, `from occurs exactly once at application time: ${from.slice(0, 40)}`)
-    out = out.replace(from, to)
+  for (const group of [replacements, iconReplacements, layoutReplacements, refreshReplacements]) {
+    for (const [from, to] of group) {
+      assert.equal(out.split(from).length, 2, `from occurs exactly once at application time: ${from.slice(0, 40)}`)
+      out = out.replace(from, to)
+    }
   }
   assert.equal(header + out, scriptText)
 
@@ -314,6 +317,65 @@ test('scan: recognizes SVG/use/aria-label infinity icons and shadow DOM', () => 
   assert.equal(r.data.sms, '20')
 })
 
+test('scan: reports conservative login flag on MTS origins only and keeps non-MTS return exact', () => {
+  {
+    const { scan, parse } = loadParserAndScanner({ body: card('Интернет 12,5 ГБ 2 839 мин', '996 SMS') })
+    const r = scan(parse)
+    assert.ok(r.data)
+    assert.equal(r.login, false)
+  }
+  for (const attrs of [{ type: 'password' }, { type: 'PASSWORD' }, { type: 'TEL' }, { type: 'tel' }, { autocomplete: 'one-time-code' }]) {
+    const body = new El('BODY', { text: 'Вход в МТС', children: [new El('INPUT', { attrs })] })
+    const { scan, parse } = loadParserAndScanner({ body })
+    const r = scan(parse)
+    assert.equal(r.data, null)
+    assert.equal(r.login, true, `expected login=true for ${JSON.stringify(attrs)}`)
+  }
+  {
+    const body = new El('BODY', {
+      text: 'Остатки',
+      children: [
+        new El('INPUT', { attrs: { type: 'password' }, visible: false }),
+        new El('INPUT', { attrs: { type: 'text' } })
+      ]
+    })
+    const { scan, parse } = loadParserAndScanner({ body })
+    assert.equal(scan(parse).login, false)
+  }
+  {
+    const { scan, parse } = loadParserAndScanner({
+      hostname: 'login.mts.ru',
+      body: card('Интернет 12,5 ГБ 100 мин', '20 SMS')
+    })
+    const r = scan(parse)
+    assert.equal(r.login, true)
+    assert.ok(r.msg.startsWith('другой домен МТС • '))
+  }
+  {
+    const { scan, parse } = loadParserAndScanner({ body: null })
+    assert.equal(scan(parse).login, false)
+
+    const body = new El('BODY', { text: 'пусто' })
+    body.querySelectorAll = sel => (sel === 'input' ? [] : El.prototype.querySelectorAll.call(body, sel))
+    assert.equal(loadParserAndScanner({ body }).scan(parse).login, false)
+
+    body.querySelectorAll = sel => (sel === 'input' ? [{ type: 'password', getClientRects: () => [{}] }] : [])
+    assert.equal(loadParserAndScanner({ body }).scan(parse).login, true)
+  }
+  for (const opts of [
+    { protocol: 'http:', hostname: 'lk.mts.ru', body: card('Интернет 10 ГБ 100 мин', '20 SMS') },
+    { protocol: 'https:', hostname: 'example.com', body: card('Интернет 10 ГБ 100 мин', '20 SMS') },
+    { protocol: 'https:', hostname: 'mts.ru.evil.com', body: card('Интернет 10 ГБ 100 мин', '20 SMS') }
+  ]) {
+    const { scan, parse } = loadParserAndScanner(opts)
+    const r = scan(parse)
+    assert.equal(r.data, undefined)
+    assert.equal(r.login, undefined)
+    assert.equal(r.msg, 'Открыта страница вне МТС')
+    assert.deepEqual(Object.keys(r), ['msg'])
+  }
+})
+
 test('parse: extracts balance, tariff, fee and chargeDate from screenshot layout', () => {
   const { parse } = loadParserAndScanner()
   const raw = 'УМНЫЙ БИЗНЕС М 200,50 ₽ Пополнить ∞ Интернет 2 839 мин. На 27 дней 996 SMS На 27 дней 150 ₽/мес 600 ₽ спишется 24 января'
@@ -400,14 +462,36 @@ const sampleWidgetData = {
   time: Date.now()
 }
 
-async function runWidgetScript({ config: cfg, fileExists = true, cacheData = sampleWidgetData, webViewData = sampleWidgetData }) {
+async function runWidgetScript({
+  config: cfg,
+  fileExists = true,
+  cacheData = sampleWidgetData,
+  webViewData = sampleWidgetData,
+  scanResponses,
+  timerMode,
+  realTimers = false,
+  fileWrite,
+  alertResult = -1,
+  alertText = '',
+  throwOnScan = false
+} = {}) {
   const state = {
     widgets: [],
     allTextObjs: [],
     setWidgetCalls: 0,
     widgetSet: null,
-    completed: false
+    completed: false,
+    pauses: 0,
+    scanCalls: 0,
+    loadURLCalls: 0,
+    loadURLs: [],
+    loadHTMLCalls: 0,
+    presentCalls: 0,
+    alertCalls: 0,
+    alertMessages: [],
+    writes: []
   }
+  let scanIdx = 0
 
   class MockStack {
     constructor() {
@@ -465,15 +549,39 @@ async function runWidgetScript({ config: cfg, fileExists = true, cacheData = sam
     joinPath: (a, b) => `${a}/${b}`,
     fileExists: () => fileExists,
     readString: () => JSON.stringify(cacheData),
-    writeString: () => {}
+    writeString: (p, content) => {
+      state.writes.push(JSON.parse(content))
+      if (fileWrite) fileWrite(p, content)
+    }
   }
 
+  const useRealTimers = realTimers || timerMode === 'real-fast'
+
   class MockWebView {
-    async loadHTML() {}
-    async loadURL() {}
-    async present() {}
-    async evaluateJavaScript() {
-      return JSON.stringify({ data: webViewData })
+    async loadHTML() { state.loadHTMLCalls++ }
+    async loadURL(u) {
+      state.loadURLCalls++
+      state.loadURLs.push(u)
+    }
+    async present() { state.presentCalls++ }
+    async evaluateJavaScript(js) {
+      if (typeof js === 'string' && js.startsWith('new Promise(')) {
+        state.pauses++
+        if (timerMode === 'real-fast') await new Promise(r => setTimeout(r, 25))
+        return true
+      }
+      state.scanCalls++
+      if (throwOnScan) throw new Error('token=secret123 phone=+7 999 123-45-67')
+      if (Array.isArray(scanResponses) && scanResponses.length > 0) {
+        const entry = scanResponses[Math.min(scanIdx, scanResponses.length - 1)]
+        scanIdx++
+        return JSON.stringify({
+          data: entry.data ?? null,
+          login: !!entry.login,
+          msg: entry.msg || 'lk.mts.ru • признаки: мин • рамок 0 • вариантов ' + (entry.data ? 1 : 0)
+        })
+      }
+      return JSON.stringify({ data: webViewData, login: false })
     }
   }
 
@@ -492,13 +600,28 @@ async function runWidgetScript({ config: cfg, fileExists = true, cacheData = sam
       setWidget: w => { state.setWidgetCalls++; state.widgetSet = w },
       complete: () => { state.completed = true }
     },
-    Timer: { schedule: () => ({ invalidate() {} }) },
+    Timer: {
+      schedule: useRealTimers
+        ? (ms, repeats, cb) => {
+            const h = setTimeout(cb, Math.min(ms, 10))
+            return { invalidate() { clearTimeout(h) } }
+          }
+        : () => ({ invalidate() {} })
+    },
+    setTimeout,
+    clearTimeout,
     WebView: MockWebView,
     Alert: class {
+      constructor() { this.title = ''; this.message = '' }
       addTextField() {}
       addAction() {}
       addCancelAction() {}
-      async presentAlert() { return -1 }
+      textFieldValue() { return alertText }
+      async presentAlert() {
+        state.alertCalls++
+        state.alertMessages.push(String(this.message || ''))
+        return alertResult
+      }
     },
     console: { log() {}, error() {} }
   })
@@ -563,4 +686,171 @@ test('widget: app-mode small run presents small widget via presentSmall', async 
     assert.equal(typeof t, 'string')
     assert.ok(!t.includes('undefined'))
   }
+})
+
+test('widget: background refresh recovers from delayed card render and writes fresh cache without failReason', async () => {
+  const oldCache = { ...sampleWidgetData, time: Date.now() - 60 * 60 * 1000 }
+  for (const widgetFamily of ['small', 'medium']) {
+    const before = Date.now()
+    const st = await runWidgetScript({
+      config: { runsInWidget: true, runsInApp: false, widgetFamily },
+      fileExists: true,
+      cacheData: oldCache,
+      scanResponses: [{ data: null }, { data: null }, { data: sampleWidgetData }]
+    })
+    assert.ok(st.texts.some(t => t.includes('Обновлено')), `${widgetFamily} should show Обновлено: ${JSON.stringify(st.texts)}`)
+    assert.ok(!st.texts.some(t => t.includes('Кэш')), `${widgetFamily} should not show Кэш: ${JSON.stringify(st.texts)}`)
+    assert.ok(st.scanCalls >= 3)
+    assert.ok(st.pauses >= 2)
+    assert.equal(st.loadURLCalls, 1)
+    assert.deepEqual(st.loadURLs, ['https://lk.mts.ru/'])
+    assert.equal(st.writes.length, 1)
+    const written = st.writes[0]
+    assert.ok(written.time >= before && written.time <= Date.now(), 'written cache has fresh timestamp')
+    assert.equal(written.net, sampleWidgetData.net)
+    assert.equal(written.min, sampleWidgetData.min)
+    assert.equal(written.sms, sampleWidgetData.sms)
+    assert.equal(written.balance, sampleWidgetData.balance)
+    assert.ok(!Object.hasOwn(written, 'failReason'), 'failReason is never persisted to cache JSON')
+    assert.equal(st.completed, true)
+  }
+})
+
+test('widget: background refresh with expired session shows non-PII reason and keeps old cache', async () => {
+  const oldCache = { ...sampleWidgetData, time: Date.now() - 60 * 60 * 1000 }
+  for (const widgetFamily of ['small', 'medium']) {
+    const st = await runWidgetScript({
+      config: { runsInWidget: true, runsInApp: false, widgetFamily },
+      fileExists: true,
+      cacheData: oldCache,
+      scanResponses: [{ data: null, login: true }]
+    })
+    assert.ok(
+      st.texts.some(t => t.includes('Кэш') && t.includes('нужен вход')),
+      `${widgetFamily} expected Кэш + нужен вход: ${JSON.stringify(st.texts)}`
+    )
+    assert.equal(st.writes.length, 0, 'old cache is not overwritten on failure')
+    assert.equal(st.scanCalls, 18)
+    assert.equal(st.pauses, 17)
+    for (const t of st.texts) assert.ok(!t.includes('undefined'))
+  }
+})
+
+test('widget: background refresh without card shows нет карточки and does not overwrite cache', async () => {
+  const oldCache = { ...sampleWidgetData, time: Date.now() - 60 * 60 * 1000 }
+  const st = await runWidgetScript({
+    config: { runsInWidget: true, runsInApp: false, widgetFamily: 'medium' },
+    fileExists: true,
+    cacheData: oldCache,
+    scanResponses: [{ data: null, login: false }]
+  })
+  assert.ok(
+    st.texts.some(t => t.includes('Кэш') && t.includes('нет карточки')),
+    `expected Кэш + нет карточки: ${JSON.stringify(st.texts)}`
+  )
+  assert.equal(st.writes.length, 0)
+  for (const t of st.texts) assert.ok(!t.includes('undefined'))
+})
+
+test('widget: timeout and read exception show only closed-set reasons and never leak details', async () => {
+  const oldCache = { ...sampleWidgetData, time: Date.now() - 60 * 60 * 1000 }
+  const timedOut = await runWidgetScript({
+    config: { runsInWidget: true, runsInApp: false, widgetFamily: 'small' },
+    fileExists: true,
+    cacheData: oldCache,
+    timerMode: 'real-fast',
+    scanResponses: [{ data: null, login: false }]
+  })
+  assert.ok(
+    timedOut.texts.some(t => t.includes('Кэш') && t.includes('время вышло')),
+    `expected Кэш + время вышло: ${JSON.stringify(timedOut.texts)}`
+  )
+  assert.equal(timedOut.writes.length, 0)
+
+  for (const family of ['small', 'medium']) {
+    const failed = await runWidgetScript({
+      config: { runsInWidget: true, runsInApp: false, widgetFamily: family },
+      fileExists: true,
+      cacheData: oldCache,
+      throwOnScan: true
+    })
+    assert.ok(
+      failed.texts.some(t => t.includes('Кэш') && t.includes('сбой чтения')),
+      `expected Кэш + сбой чтения: ${JSON.stringify(failed.texts)}`
+    )
+    assert.equal(failed.writes.length, 0)
+    for (const t of failed.texts) {
+      assert.ok(!t.includes('undefined'))
+      assert.ok(!/token|secret|999|123-45|Error/.test(t), `leaked error detail: ${t}`)
+    }
+  }
+})
+
+test('widget: app mode loads lk.mts.ru directly, skips start HTML, and polls after closing window', async () => {
+  const st = await runWidgetScript({
+    config: { runsInApp: true, runsInWidget: false, widgetFamily: 'small' },
+    fileExists: false,
+    scanResponses: [{ data: null, login: false }, { data: null, login: false }, { data: sampleWidgetData }]
+  })
+  assert.equal(st.loadHTMLCalls, 0)
+  assert.ok(st.loadURLCalls >= 1)
+  assert.deepEqual(st.loadURLs, ['https://lk.mts.ru/'])
+  assert.equal(st.presentCalls, 1)
+  assert.equal(st.alertCalls, 0)
+  assert.equal(st.writes.length, 1)
+  assert.ok(!Object.hasOwn(st.writes[0], 'failReason'))
+  assert.equal(st.presentSmallCount, 1)
+  assert.equal(st.completed, true)
+  assert.ok(st.texts.some(t => t.includes('Обновлено')))
+  assert.ok(!st.texts.some(t => t.includes('Кэш')))
+  assert.ok(st.scanCalls >= 3 && st.pauses >= 2)
+})
+
+test('widget: app mode failure after retries uses safe Alert fallback without leaking errors or PII', async () => {
+  const cancelled = await runWidgetScript({
+    config: { runsInApp: true, runsInWidget: false, widgetFamily: 'small' },
+    fileExists: false,
+    scanResponses: [{ data: null, login: true }]
+  })
+  assert.equal(cancelled.scanCalls, 14)
+  assert.equal(cancelled.pauses, 13)
+  assert.equal(cancelled.alertCalls, 1)
+  assert.equal(cancelled.writes.length, 0)
+  assert.equal(cancelled.setWidgetCalls, 1)
+  assert.equal(cancelled.presentSmallCount, 1)
+  assert.equal(cancelled.completed, true)
+  assert.ok(cancelled.texts.includes('Нажмите для входа в МТС'))
+  for (const t of [...cancelled.texts, ...cancelled.alertMessages]) {
+    assert.equal(typeof t, 'string')
+    assert.ok(!t.includes('undefined'))
+    assert.ok(!/token|secret|999|123-45/.test(t))
+  }
+
+  const thrown = await runWidgetScript({
+    config: { runsInApp: true, runsInWidget: false, widgetFamily: 'medium' },
+    fileExists: false,
+    throwOnScan: true
+  })
+  assert.equal(thrown.alertCalls, 1)
+  assert.equal(thrown.writes.length, 0)
+  assert.equal(thrown.completed, true)
+  for (const t of [...thrown.texts, ...thrown.alertMessages]) {
+    assert.ok(!t.includes('undefined'))
+    assert.ok(!/token|secret|999|123-45|Error/.test(t), `leaked exception/PII text: ${t}`)
+  }
+
+  const manual = await runWidgetScript({
+    config: { runsInApp: true, runsInWidget: false, widgetFamily: 'small' },
+    fileExists: false,
+    scanResponses: [{ data: null, login: false }],
+    alertResult: 0,
+    alertText: 'Интернет 10 ГБ 100 мин 20 SMS'
+  })
+  assert.equal(manual.alertCalls, 1)
+  assert.equal(manual.writes.length, 1)
+  assert.equal(manual.writes[0].net, '10 ГБ')
+  assert.equal(manual.writes[0].min, '100')
+  assert.equal(manual.writes[0].sms, '20')
+  assert.ok(!Object.hasOwn(manual.writes[0], 'failReason'))
+  assert.ok(manual.texts.some(t => t.includes('Обновлено')))
 })

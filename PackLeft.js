@@ -93,29 +93,37 @@ function scan(parse){
   }
   visit(document.body)
   const list=[...found.values()].filter(d=>d.net!=='—'||![...found.values()].some(e=>e.min===d.min&&e.sms===d.sms&&e.net!=='—'))
-  return {data:list.length===1?list[0]:null,msg:(location.hostname==='lk.mts.ru'?'lk.mts.ru':'другой домен МТС')+' • признаки: '+([...flags].join(', ')||'нет')+' • рамок '+frames+' • вариантов '+list.length}
+  const inputs=(document.body&&document.body.querySelectorAll)?Array.from(document.body.querySelectorAll('input')):[]
+  const hasLoginInput=inputs.some(el=>{const t=String((el.getAttribute&&el.getAttribute('type'))||el.type||'').toLowerCase(),ac=String((el.getAttribute&&el.getAttribute('autocomplete'))||el.autocomplete||'').toLowerCase();return !!(el.getClientRects&&el.getClientRects().length>0)&&(t==='password'||t==='tel'||ac==='one-time-code')})
+  const loginHost=location.hostname!=='lk.mts.ru'
+  const isLogin=loginHost||hasLoginInput
+  return {data:list.length===1?list[0]:null,login:isLogin,msg:(location.hostname==='lk.mts.ru'?'lk.mts.ru':'другой домен МТС')+' • признаки: '+([...flags].join(', ')||'нет')+' • рамок '+frames+' • вариантов '+list.length}
 }
 const fm=FileManager.local(), path=fm.joinPath(fm.documentsDirectory(),'packleft-packages-v1.json')
 let data=null, fresh=false
 try {if(fm.fileExists(path)) data=JSON.parse(fm.readString(path))} catch(e){}
 const bg=config.runsInWidget
 const url='https://lk.mts.ru/'
-let stage='Запуск'
+let stage='Запуск', failReason=''
 function step(t){stage=t;console.log('PackLeft • '+t)}
 async function limited(task,ms){
   let timer
   try{
     const stop=new Promise(resolve=>{
-      timer=Timer.schedule(ms,false,()=>{step('Время ожидания истекло');resolve(null)})
+      timer=Timer.schedule(ms,false,()=>{failReason='время вышло';step('Время ожидания истекло');resolve(null)})
     })
     return await Promise.race([task,stop])
   }finally{if(timer)timer.invalidate()}
+}
+async function pause(view,ms){
+  try{await view.evaluateJavaScript('new Promise(r=>setTimeout(()=>r(true),'+ms+'))',true)}catch(e){}
 }
 async function readPage(view) {
   const js='JSON.stringify(('+scan.toString()+')('+parse.toString()+'))'
   const r=JSON.parse(await view.evaluateJavaScript(js,false))
   if(config.runsInApp)step(r.msg)
   if(r.data)r.data.time=Date.now()
+  failReason=r.data?'':(r.login?'нужен вход':'нет карточки')
   return r.data
 }
 async function update(){
@@ -123,30 +131,31 @@ async function update(){
     return parse(args.shortcutParameter)
   const v=new WebView()
   if(config.runsInApp){
-    step('Открываю стартовый экран')
-    await v.loadHTML(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:18px -apple-system;padding:36px 16px;color:#192034;background:#f6f7fb}a{display:block;color:white;text-align:center;padding:17px;background:#d60035;border-radius:16px;text-decoration:none}</style><h2>Остатки пакетов</h2><p>Откройте lk.mts.ru, войдите и дождитесь появления минут и SMS. Затем закройте окно.</p><a href="https://lk.mts.ru/">Открыть МТС</a>`)
-    step('Ожидаю закрытия окна МТС')
+    step('Открываю lk.mts.ru')
+    await v.loadURL(url)
+    step('Войдите при необходимости и закройте окно МТС')
     await v.present(false)
     step('Читаю карточку')
-    return await limited(readPage(v),4000)
+    return await limited((async()=>{let last=null;for(let i=0;i<14;i++){const d=await readPage(v);if(d){last=d;if(d.net!=='—')return d}if(i<13)await pause(v,800)}return last})(),17000)
   }
   step('Фоновая загрузка')
   await v.loadURL(url)
-  for(let i=0;i<6;i++){
+  let last=null
+  for(let i=0;i<18;i++){
     const result=await readPage(v)
     if(result&&result.net!=='—')return result
-    if(result&&i===5)return result
-    await v.evaluateJavaScript('setTimeout(()=>completion(true),500)',true)
+    if(result)last=result
+    if(i<17)await pause(v,900)
   }
-  return null
+  return last
 }
 if(!bg || !data || Date.now()-data.time>15*60000){
   let next=null
   try{
-    next=config.runsInApp?await update():await limited(update(),8000)
+    next=config.runsInApp?await update():await limited(update(),23000)
     if(next)step(next.net==='—'?'Минуты и SMS прочитаны, интернет не определён':'Остатки распознаны')
 
-  }catch(e){step('Ошибка на этапе «'+stage+'»')}
+  }catch(e){if(!failReason)failReason='сбой чтения';step('Ошибка на этапе «'+stage+'»')}
   if(!next && config.runsInApp){
     const a=new Alert()
     a.title='Карточка не распознана'
@@ -218,7 +227,7 @@ if(!data){
   w.addSpacer(3)
   const df=new DateFormatter()
   df.dateFormat='HH:mm'
-  label(w,fresh?'Обновлено '+df.string(new Date(data.time||Date.now())):'Кэш '+df.string(new Date(data.time||Date.now()))+' · нажмите',fresh?9:8.5,fresh?gray:red).minimumScaleFactor=0.6
+  label(w,fresh?'Обновлено '+df.string(new Date(data.time||Date.now())):'Кэш '+df.string(new Date(data.time||Date.now()))+(failReason?' · '+failReason:' · нажмите'),fresh?9:8.5,fresh?gray:red).minimumScaleFactor=fresh?0.6:0.55
 }else{
   w.setPadding(12,16,11,16)
   const top=w.addStack()
@@ -260,7 +269,7 @@ if(!data){
   }
   const df=new DateFormatter()
   df.dateFormat='dd.MM HH:mm'
-  label(bot,(fresh?'Обновлено ':'Кэш ')+df.string(new Date(data.time||Date.now()))+(fresh?'':' · Нажмите для входа'),11,fresh?gray:red)
+  label(bot,(fresh?'Обновлено ':'Кэш ')+df.string(new Date(data.time||Date.now()))+(fresh?'':' · '+(failReason||'Нажмите для входа')),11,fresh?gray:red)
 }
 Script.setWidget(w)
 if(config.runsInApp){if(small)await w.presentSmall();else await w.presentMedium()}
