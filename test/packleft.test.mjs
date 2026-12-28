@@ -158,10 +158,11 @@ test('PackLeft.js body is syntactically valid as an async Scriptable script body
 })
 
 test('build is reproducible, syncs root script and zip contains only PackLeft.js and LICENSE', () => {
-  execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs')])
+  const env = { ...process.env, SOURCE_DATE_EPOCH: String(Math.floor(Date.now() / 1000)) }
+  execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs')], { env })
   const zip1 = fs.readFileSync(path.join(root, 'dist/PackLeft.zip'))
   const sums1 = fs.readFileSync(path.join(root, 'dist/SHA256SUMS'), 'utf8')
-  execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs')])
+  execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs')], { env })
   const zip2 = fs.readFileSync(path.join(root, 'dist/PackLeft.zip'))
   const sums2 = fs.readFileSync(path.join(root, 'dist/SHA256SUMS'), 'utf8')
 
