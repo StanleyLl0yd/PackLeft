@@ -29,6 +29,8 @@ jobs:
         run: node --test
       - name: Verify deterministic zip and contents
         run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          node scripts/build.mjs
           before=$(sha256sum dist/PackLeft.zip | cut -d' ' -f1)
           node scripts/build.mjs
           after=$(sha256sum dist/PackLeft.zip | cut -d' ' -f1)
