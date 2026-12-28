@@ -6,7 +6,7 @@ import vm from 'node:vm'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { transform, replacements, zipStore, resolveTimestampMs } from '../scripts/build.mjs'
+import { transform, replacements, iconReplacements, zipStore, resolveTimestampMs } from '../scripts/build.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const header = '// PackLeft — remaining packages widget for Scriptable (AGPL-3.0-only)\n'
@@ -131,12 +131,13 @@ test('PackLeft.js differs from reference/MTS3.js only by allowed replacements', 
   for (let i = 0; i < refLines.length; i++) {
     if (refLines[i] !== bodyLines[i]) changed.push(i)
   }
-  const expectedChanged = replacements.map(([from]) => refLines.findIndex(l => l.includes(from)))
+  const allReplacements = [...replacements, ...iconReplacements]
+  const expectedChanged = allReplacements.map(([from]) => refLines.findIndex(l => l.includes(from))).sort((a, b) => a - b)
   assert.deepEqual(changed, expectedChanged)
-  assert.equal(new Set(changed).size, replacements.length)
+  assert.equal(new Set(changed).size, allReplacements.length)
 
   let expected = refText
-  for (const [from, to] of replacements) expected = expected.replace(from, to)
+  for (const [from, to] of allReplacements) expected = expected.replace(from, to)
   assert.equal(bodyLines.join('\n'), expected)
 
   assert.match(scriptText, /fm\.fileExists\(path\)/)
@@ -247,6 +248,43 @@ test('scan: reads card on lk.mts.ru and never leaks phone numbers in msg', () =>
   assert.equal(r.data.sms, '996')
   assert.ok(r.msg.startsWith('lk.mts.ru • '))
   assert.ok(!r.msg.includes('999') && !r.msg.includes('123'))
+})
+
+test('scan: recognizes MTS lk.mts.ru mat-icon unlimited icon without aria-label', () => {
+  // Exact structure captured by PackLeftDiag on the owner's iPhone on lk.mts.ru.
+  const svg = new El('svg', {
+    attrs: { width: '100%', height: '100%', fill: 'none', xmlns: 'http://www.w3.org/2000/svg' }
+  })
+  svg.tagName = 'svg'
+  const icon = new El('MAT-ICON', {
+    attrs: {
+      role: 'img',
+      svgicon: 'unlimited',
+      class: 'mat-icon notranslate widget-mobile-counter__unlimited-icon mat-icon-no-color ng-star-inserted',
+      'aria-hidden': 'true',
+      'data-mat-icon-type': 'svg',
+      'data-mat-icon-name': 'unlimited'
+    },
+    children: [svg]
+  })
+  const nameEl = new El('DIV', { text: 'Интернет', attrs: { class: 'widget-mobile-counter__description' } })
+  icon.append(nameEl)
+  const body = card('На 27 дней 2 839 мин', '996 SMS', icon)
+
+  const { scan, parse } = loadParserAndScanner({ body })
+  const r = scan(parse)
+  assert.ok(r.data, `expected data, got ${JSON.stringify(r)}`)
+  assert.equal(r.data.net, '∞')
+  assert.equal(r.data.min, '2 839')
+  assert.equal(r.data.sms, '996')
+  assert.ok(!r.msg.includes('M13.2'))
+
+  // Negative control: a non-unlimited mat-icon next to numeric GB must not mark data as ∞.
+  const otherIcon = new El('MAT-ICON', {
+    attrs: { role: 'img', svgicon: 'info', 'data-mat-icon-name': 'info', class: 'mat-icon' }
+  })
+  const numericBody = card('Интернет 12,5 ГБ 2 839 мин', '996 SMS', otherIcon)
+  assert.equal(loadParserAndScanner({ body: numericBody }).scan(parse).data.net, '12,5 ГБ')
 })
 
 test('scan: recognizes SVG/use/aria-label infinity icons and shadow DOM', () => {

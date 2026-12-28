@@ -12,9 +12,20 @@ export const replacements = [
   ["label(top,'МТС',17,red,true)", "label(top,'PackLeft',17,red,true)"]
 ]
 
+export const iconReplacements = [
+  [
+    "node.querySelectorAll('svg,img,[aria-label],use')",
+    "node.querySelectorAll('svg,img,[aria-label],use,mat-icon')"
+  ],
+  [
+    "['alt','aria-label','title','href','xlink:href','class','data-icon']",
+    "['alt','aria-label','title','href','xlink:href','class','data-icon','data-mat-icon-name','svgicon']"
+  ]
+]
+
 export function transform(reference) {
   let out = reference
-  for (const [from, to] of replacements) {
+  for (const [from, to] of [...replacements, ...iconReplacements]) {
     if (out.split(from).length !== 2) throw new Error(`Expected exactly one occurrence of ${from}`)
     out = out.replace(from, to)
   }

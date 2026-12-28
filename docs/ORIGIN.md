@@ -13,6 +13,11 @@ PackLeft originated in the shared ChatGPT conversation [«Создание ви�
 4. Naming: owner requested a short name tied to "остаток пакетов (минут, смс, интернет)" and chose **PackLeft**.
 5. License: **AGPL-3.0-only** (owner decision, 2026-12-28).
 
+## Post-bootstrap fixes
+
+- 2026-12-28: ZIP entries now carry the actual build timestamp (DOS date/time + UT extra field) instead of `1980-01-01` (#4).
+- 2026-12-28: on `lk.mts.ru` the Internet unlimited icon is rendered as `<mat-icon svgicon="unlimited" class="...widget-mobile-counter__unlimited-icon..." aria-hidden="true" data-mat-icon-type="svg" data-mat-icon-name="unlimited"><svg ...><path .../></svg></mat-icon>` (confirmed via on-device `PackLeftDiag`). Because `<mat-icon>` has no `aria-label` and inner `<svg>` has no matching attributes, MTS3 left `net` as `—`. Fixed in `PackLeft.js` via `iconReplacements` in `scripts/build.mjs` (adds `mat-icon` to the selector and `data-mat-icon-name`/`svgicon` to checked attributes); `reference/MTS3.js` remains byte-for-byte unchanged.
+
 ## Known unverified items from the chat
 
 - Automatic background refresh inside the widget (`config.runsInWidget`) without reopening the login window was not yet confirmed on device.

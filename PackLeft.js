@@ -33,8 +33,8 @@ function scan(parse){
     for(const node of nodes){
       const t=(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim()
       if(!t||t.length>520||!/интернет|трафик|остатки|пакет|[гмтgmt][бb]/i.test(t))continue
-      const icons=Array.from(node.querySelectorAll('svg,img,[aria-label],use')).filter(x=>x.getClientRects().length||x.tagName==='use')
-      const inf=icons.some(x=>['alt','aria-label','title','href','xlink:href','class','data-icon'].some(k=>/infinity|unlimited|безлимит|∞/i.test(x.getAttribute(k)||''))||/∞|безлимит/i.test(x.querySelector('title')?.textContent||''))
+      const icons=Array.from(node.querySelectorAll('svg,img,[aria-label],use,mat-icon')).filter(x=>x.getClientRects().length||x.tagName==='use')
+      const inf=icons.some(x=>['alt','aria-label','title','href','xlink:href','class','data-icon','data-mat-icon-name','svgicon'].some(k=>/infinity|unlimited|безлимит|∞/i.test(x.getAttribute(k)||''))||/∞|безлимит/i.test(x.querySelector('title')?.textContent||''))
       const d=parse(t+(inf?' ∞':''))
       if(!d)continue
       const key=[d.min,d.sms,d.net].join('|')
