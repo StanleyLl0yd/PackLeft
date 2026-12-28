@@ -1,6 +1,6 @@
 # ROADMAP
 
-## M1 — Repository foundation (implemented on `feat/initial-packleft`, pending PR merge)
+## M1 — Repository foundation (completed, merged to `main` in #2)
 
 - Bootstrap repository with AGPL-3.0-only license, governance docs, protected `main` and CI.
 - Deliver standalone `PackLeft.js` generated directly from the device-verified `reference/MTS3.js` with only exact branding/cache-name replacements (`PackLeft • ` log prefix, `PackLeft` header, `packleft-packages-v1.json` cache file, top license comment) and no logic or layout rewrite.
