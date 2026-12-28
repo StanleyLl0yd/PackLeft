@@ -3,7 +3,7 @@
 ## M1 — Repository foundation (completed, merged to `main` in #2)
 
 - Bootstrap repository with AGPL-3.0-only license, governance docs, protected `main` and CI.
-- Deliver standalone `PackLeft.js` generated directly from the device-verified `reference/MTS3.js` with only exact branding/cache-name replacements (`PackLeft • ` log prefix, `PackLeft` header, `packleft-packages-v1.json` cache file, top license comment) and no logic or layout rewrite.
+- Deliver standalone `PackLeft.js` generated directly from `reference/MTS3.js` with exact declared replacements in `scripts/build.mjs` (`PackLeft • ` log prefix, `PackLeft` header, `packleft-packages-v1.json` cache file, top license comment, and the targeted `mat-icon` unlimited-icon scan fix; `reference/MTS3.js` stays untouched).
 - Add automated tests (`test/packleft.test.mjs`, run via `node --test`) verifying exact diff against MTS3, parser and DOM scanner behavior (including SVG infinity icons, shadow DOM and non-MTS rejection), and deterministic packaging.
 - Add reproducible packaging script (`scripts/build.mjs` -> `PackLeft.js`, `dist/PackLeft.zip` with `PackLeft.js` and `LICENSE`, `dist/SHA256SUMS`) and pinned GitHub Actions CI (`test` job).
 - Add tag-driven release workflow publishing `PackLeft.js`, `PackLeft.zip` and `SHA256SUMS` on `v*` tags.

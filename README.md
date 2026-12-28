@@ -14,13 +14,14 @@
 
 ## Status
 
-`PackLeft.js` **is** the device-verified `reference/MTS3.js` script that **successfully read live balances on a physical iPhone**, renamed to PackLeft with only four exact changes (verified by tests):
+`PackLeft.js` is generated from `reference/MTS3.js` (verified on a physical iPhone) with the exact declared replacements in `scripts/build.mjs` (verified by tests):
 1. top comment line with license and name,
 2. cache file name `'mts-packages-v1.json'` → `'packleft-packages-v1.json'` (no legacy migration: first run simply fetches fresh data after checking `fileExists`),
 3. log prefix `'МТС 3 • '` → `'PackLeft • '`,
-4. widget header brand `'МТС'` → `'PackLeft'` (same 17pt bold red styling and layout).
+4. widget header brand `'МТС'` → `'PackLeft'` (same 17pt bold red styling and layout),
+5. unlimited-icon detection in `scan` also matches `<mat-icon>` elements and the `data-mat-icon-name` / `svgicon` attributes (fixes `—` for Internet when MTS renders `<mat-icon svgicon="unlimited" data-mat-icon-name="unlimited">` without `aria-label` or SVG `<title>`).
 
-All parsing, scanning, WebView lifecycle, caching and widget layout logic are byte-for-byte identical to MTS3. Automated parser, scanner and packaging tests run in CI on Node 24 (using mocks, not iOS). Running the renamed `PackLeft.js` itself and automatic background refresh without reopening the login window still require on-device verification (see [ROADMAP.md](ROADMAP.md)).
+`reference/MTS3.js` itself is kept unchanged. Parsing rules, WebView lifecycle, caching and widget layout are unchanged from MTS3. Automated parser, scanner and packaging tests run in CI on Node 24 (using mocks, not iOS). Running the renamed `PackLeft.js` itself and automatic background refresh without reopening the login window still require on-device verification (see [ROADMAP.md](ROADMAP.md)).
 
 ## Installation
 
