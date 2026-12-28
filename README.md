@@ -7,21 +7,29 @@
 | **∞** | **2 839** | **996** |
 
 - **No password storage.** You sign in to MTS directly inside a Scriptable `WebView`. PackLeft never asks for or saves passwords, SMS codes, cookies or tokens.
-- **Local cache only.** Last known balances and update time are stored on your device (`packleft-cache-v1.json`). If MTS does not respond or login expires, the widget shows the cached values marked `Кэш` and invites you to tap to log in.
+- **Local cache only.** Last known balances and update time are stored on your device (`packleft-packages-v1.json`). If MTS does not respond or login expires, the widget shows the cached values marked `Кэш` and invites you to tap to log in.
 - **Honest numbers.** MTS does not show package totals on the card, so PackLeft does not invent percentages or progress bars.
 - **Light and dark themes.** Medium (4×2) Home Screen widget, 30-minute refresh hint (`refreshAfterDate`), actual refresh timing is controlled by iOS.
 - **Alternative input.** Can also parse a string passed via Shortcuts (`args.shortcutParameter`), or manual card text inside Scriptable if automatic recognition fails.
 
 ## Status
 
-`PackLeft` is based on the `MTS3` script that **successfully read live balances on a physical iPhone**. Automated parser, scanner and UI tests run in CI. Automatic background refresh without reopening the login window still requires on-device verification (see [ROADMAP.md](ROADMAP.md)).
+`PackLeft.js` **is** the device-verified `reference/MTS3.js` script that **successfully read live balances on a physical iPhone**, renamed to PackLeft with only four exact changes (verified by tests):
+1. top comment line with license and name,
+2. cache file name `'mts-packages-v1.json'` → `'packleft-packages-v1.json'` (no legacy migration: first run simply fetches fresh data after checking `fileExists`),
+3. log prefix `'МТС 3 • '` → `'PackLeft • '`,
+4. widget header brand `'МТС'` → `'PackLeft'` (same 17pt bold red styling and layout).
 
-## Installation (once a release is available)
+All parsing, scanning, WebView lifecycle, caching and widget layout logic are byte-for-byte identical to MTS3. Automated parser, scanner and packaging tests run in CI on Node 24 (using mocks, not iOS). Running the renamed `PackLeft.js` itself and automatic background refresh without reopening the login window still require on-device verification (see [ROADMAP.md](ROADMAP.md)).
+
+## Installation
+
+Standalone `PackLeft.js` can be downloaded directly from this repository (`PackLeft.js` at the top level) or from the [latest GitHub Release](https://github.com/StanleyLl0yd/PackLeft/releases/latest) (as `PackLeft.js` or inside `PackLeft.zip` with `LICENSE`).
 
 1. Install [Scriptable](https://apps.apple.com/app/scriptable/id1405459188) from the App Store and open it once.
-2. On your iPhone, download `PackLeft.zip` (or `PackLeft.js`) from the [latest GitHub Release](https://github.com/StanleyLl0yd/PackLeft/releases/latest).
-3. Open the **Files** app → **Downloads**, tap `PackLeft.zip` to extract it, long-press `PackLeft.js` → **Move** → **iCloud Drive → Scriptable** → **Move**.
-   - Alternatively, copy the contents of `PackLeft.js`, open Scriptable, tap **+**, paste the code and name the script `PackLeft`.
+2. On your iPhone, download `PackLeft.js` (or `PackLeft.zip`) from the repository or the [latest GitHub Release](https://github.com/StanleyLl0yd/PackLeft/releases/latest).
+3. Open the **Files** app → **Downloads**. If you downloaded `PackLeft.zip`, tap it to extract `PackLeft.js`. Long-press `PackLeft.js` → **Move** → **iCloud Drive → Scriptable** → **Move**.
+   - Alternatively, open raw `PackLeft.js` on GitHub, copy its contents, open Scriptable, tap **+**, paste the code and name the script `PackLeft`.
 4. In Scriptable, tap **PackLeft** to run it.
 5. Tap **«Открыть МТС»**, log in on `lk.mts.ru`, wait until balances are visible, then close the window with **«Готово» (Done)**. PackLeft shows a preview widget.
 6. On the Home Screen, long-press an empty area → **Edit** → **Add Widget** → search **Scriptable** → choose the **medium** widget.
@@ -38,8 +46,14 @@
 Requires Node.js 24+ (no npm dependencies).
 
 ```bash
-node --test              # run unit and widget tests
-node scripts/build.mjs   # produce dist/PackLeft.zip and SHA256SUMS
+node scripts/build.mjs   # generate PackLeft.js from reference/MTS3.js and build dist/PackLeft.zip + dist/SHA256SUMS
+node --test              # run tests (sync diff, parse/scan, deterministic zip)
+```
+
+`scripts/build.mjs` uses only Node built-ins and produces a deterministic zip. `PackLeft.js` keeps top-level `await` as expected by Scriptable's async script runner, so syntax-check it as an async function body (also covered by `node --test` and CI):
+
+```bash
+node -e "new (require('node:vm').Script)('(async()=>{' + require('node:fs').readFileSync('PackLeft.js', 'utf8') + '\n})')"
 ```
 
 See [AGENTS.md](AGENTS.md), [ROADMAP.md](ROADMAP.md) and [docs/ORIGIN.md](docs/ORIGIN.md).

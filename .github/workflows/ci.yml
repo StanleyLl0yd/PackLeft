@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Check committed PackLeft.js is in sync
+        run: |
+          node scripts/build.mjs
+          git diff --exit-code PackLeft.js
+      - name: Syntax check Scriptable async body
+        run: node -e "new (require('node:vm').Script)('(async()=>{' + require('node:fs').readFileSync('PackLeft.js', 'utf8') + '\n})')"
+      - name: Run tests
+        run: node --test
+      - name: Verify deterministic zip and contents
+        run: |
+          before=$(sha256sum dist/PackLeft.zip | cut -d' ' -f1)
+          node scripts/build.mjs
+          after=$(sha256sum dist/PackLeft.zip | cut -d' ' -f1)
+          test "$before" = "$after"
+          (cd dist && sha256sum -c SHA256SUMS)
+          python3 -c "import zipfile; z = zipfile.ZipFile('dist/PackLeft.zip'); assert z.namelist() == ['PackLeft.js', 'LICENSE'], z.namelist(); assert z.read('PackLeft.js') == open('PackLeft.js', 'rb').read()"
