@@ -1,27 +1,42 @@
 # PackLeft
 
-**Remaining packages, at a glance.** PackLeft is a small, privacy-first [Scriptable](https://scriptable.app/) widget for iPhone that shows what is left on your mobile plan — **data, minutes and SMS** — for MTS Russia (`lk.mts.ru`).
+**Remaining packages, at a glance.** PackLeft is a small, privacy-first [Scriptable](https://scriptable.app/) widget for iPhone that shows what is left on your mobile plan — **data, minutes and SMS** — plus **balance, tariff name, monthly fee and charge date** when available, for MTS Russia (`lk.mts.ru`).
 
-| Data | Minutes | SMS |
-|:---:|:---:|:---:|
-| **∞** | **2 839** | **996** |
+| Balance | Data | Minutes | SMS |
+|:---:|:---:|:---:|:---:|
+| **200,50 ₽** | **∞** | **2 839** | **996** |
+
+*УМНЫЙ БИЗНЕС М · 150 ₽/мес · спишется 24 января*
 
 - **No password storage.** You sign in to MTS directly inside a Scriptable `WebView`. PackLeft never asks for or saves passwords, SMS codes, cookies or tokens.
 - **Local cache only.** Last known balances and update time are stored on your device (`packleft-packages-v1.json`). If MTS does not respond or login expires, the widget shows the cached values marked `Кэш` and invites you to tap to log in.
 - **Honest numbers.** MTS does not show package totals on the card, so PackLeft does not invent percentages or progress bars.
-- **Light and dark themes.** Medium (4×2) Home Screen widget, 30-minute refresh hint (`refreshAfterDate`), actual refresh timing is controlled by iOS.
+- **Two Home Screen sizes, light and dark themes.** Choose either **small (2×2)** or **medium (4×2)**. Both show packages; medium also lays out the brand and tariff side by side with a larger balance block. Both use a 30-minute refresh hint (`refreshAfterDate`); actual refresh timing is controlled by iOS.
 - **Alternative input.** Can also parse a string passed via Shortcuts (`args.shortcutParameter`), or manual card text inside Scriptable if automatic recognition fails.
+
+## Fields and widget sizes
+
+`parse` keeps the MTS3 rules for `net` (`∞`, `12,5 ГБ`, … or `—`), `min`, `sms` and `days`, and adds four optional fields (each `''` when not found):
+- `balance` — account balance like `200,50 ₽` (also accepts `баланс: 200 ₽` fallback, never mistakes `150 ₽/мес` or a standalone `600 ₽` struck price for the balance),
+- `fee` — monthly fee like `150 ₽/мес`,
+- `chargeDate` — normalized charge date like `спишется 24 января`,
+- `tariff` — tariff name like `УМНЫЙ БИЗНЕС М` (from an explicit `Тариф:` label or the header text right before the balance).
+
+`scan` collects package candidates as before, then climbs a few visible ancestor containers (up to 6 levels, text ≤ 1200 chars, mentioning internet/traffic) to merge missing `tariff`, `balance`, `fee`, `chargeDate` and `days` from sibling header/footer blocks on `lk.mts.ru`. Old cache files without the new fields still render cleanly (balance `—`, other lines omitted or replaced by defaults).
+
+Widget sizes (chosen when adding the widget on the Home Screen — add **small (2×2)** or **medium (4×2)** Scriptable widget and select `PackLeft`):
+- **Small 2×2**: red tariff header (or `МТС · PackLeft`), 22pt bold balance, 3 columns (`Интернет` / `Минуты` / `SMS`), fee line, charge-date line, and short `Обновлено HH:mm` / `Кэш HH:mm · нажмите` status.
+- **Medium 4×2**: `PackLeft` + tariff header row, left column with balance, fee and charge date, right 3-column package block, bottom row with days label and `Обновлено dd.MM HH:mm` / `Кэш dd.MM HH:mm · Нажмите для входа` status.
 
 ## Status
 
-`PackLeft.js` is generated from `reference/MTS3.js` (verified on a physical iPhone) with the exact declared replacements in `scripts/build.mjs` (verified by tests):
+`PackLeft.js` is generated ONLY by `node scripts/build.mjs` from `reference/MTS3.js` via three declared replacement arrays in `scripts/build.mjs` (all verified by tests):
 1. top comment line with license and name,
-2. cache file name `'mts-packages-v1.json'` → `'packleft-packages-v1.json'` (no legacy migration: first run simply fetches fresh data after checking `fileExists`),
-3. log prefix `'МТС 3 • '` → `'PackLeft • '`,
-4. widget header brand `'МТС'` → `'PackLeft'` (same 17pt bold red styling and layout),
-5. unlimited-icon detection in `scan` also matches `<mat-icon>` elements and the `data-mat-icon-name` / `svgicon` attributes (fixes `—` for Internet when MTS renders `<mat-icon svgicon="unlimited" data-mat-icon-name="unlimited">` without `aria-label` or SVG `<title>`).
+2. `replacements` (3 strings): cache file `'mts-packages-v1.json'` → `'packleft-packages-v1.json'` (no legacy migration), log prefix `'МТС 3 • '` → `'PackLeft • '`, and widget header brand `'МТС'` → `'PackLeft'`,
+3. `iconReplacements` (2 strings): `<mat-icon>` selector and `data-mat-icon-name` / `svgicon` attributes for unlimited internet icon detection,
+4. `layoutReplacements`: `parse` extra fields (`balance`, `tariff`, `fee`, `chargeDate`), `scan` ancestor-scope metadata merge, and small (2×2) + medium (4×2) widget layouts.
 
-`reference/MTS3.js` itself is kept unchanged. Parsing rules, WebView lifecycle, caching and widget layout are unchanged from MTS3. Automated parser, scanner and packaging tests run in CI on Node 24 (using mocks, not iOS). Running the renamed `PackLeft.js` itself and automatic background refresh without reopening the login window still require on-device verification (see [ROADMAP.md](ROADMAP.md)).
+`reference/MTS3.js` itself is byte-for-byte unchanged (pinned SHA-256 in tests). **Honest verification status:** the `∞` unlimited-icon fix on `lk.mts.ru` was confirmed on-device via the owner's iPhone screenshot. The new fields, sibling-scope merge and both new layouts are verified by automated unit tests on Node 24 (parser strings, mocked DOM, mocked `ListWidget` in `vm`, reproducible zip). **On-device run of the new small/medium layouts and background refresh in widget context on a physical iPhone are still pending** (see [ROADMAP.md](ROADMAP.md)).
 
 ## Installation
 
@@ -32,14 +47,14 @@ Standalone `PackLeft.js` can be downloaded directly from this repository (`PackL
 3. Open the **Files** app → **Downloads**. If you downloaded `PackLeft.zip`, tap it to extract `PackLeft.js`. Long-press `PackLeft.js` → **Move** → **iCloud Drive → Scriptable** → **Move**.
    - Alternatively, open raw `PackLeft.js` on GitHub, copy its contents, open Scriptable, tap **+**, paste the code and name the script `PackLeft`.
 4. In Scriptable, tap **PackLeft** to run it.
-5. Tap **«Открыть МТС»**, log in on `lk.mts.ru`, wait until balances are visible, then close the window with **«Готово» (Done)**. PackLeft shows a preview widget.
-6. On the Home Screen, long-press an empty area → **Edit** → **Add Widget** → search **Scriptable** → choose the **medium** widget.
-7. Long-press the new widget → **Edit Widget** → under **Script** select **PackLeft**.
+5. Tap **«Открыть МТС»**, log in on `lk.mts.ru`, wait until packages and balance are visible, then close the window with **«Готово» (Done)**. PackLeft shows a small preview widget.
+6. On the Home Screen, long-press an empty area → **Edit** → **Add Widget** → search **Scriptable** → choose either the **small (2×2)** or **medium (4×2)** widget size.
+7. Long-press the new widget → **Edit Widget** → under **Script** select **PackLeft**. To switch size later, remove the widget and add the other Scriptable size.
 
 ## Privacy & security
 
 - Only runs its page scanner on HTTPS pages under `mts.ru`.
-- Logs only short stage messages and structural page-feature flags, never page text or phone numbers.
+- Logs only short stage messages and structural page-feature flags, never page text, tariff, balance or phone numbers.
 - Unofficial personal tool; not affiliated with MTS. Changing MTS page markup may break parsing until updated.
 
 ## Development

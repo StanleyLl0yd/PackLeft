@@ -6,7 +6,7 @@ import vm from 'node:vm'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { transform, replacements, iconReplacements, zipStore, resolveTimestampMs } from '../scripts/build.mjs'
+import { transform, replacements, iconReplacements, layoutReplacements, zipStore, resolveTimestampMs } from '../scripts/build.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const header = '// PackLeft — remaining packages widget for Scriptable (AGPL-3.0-only)\n'
@@ -121,30 +121,36 @@ function readZipEntries(buf) {
 }
 
 test('PackLeft.js differs from reference/MTS3.js only by allowed replacements', () => {
-  const refLines = refText.split('\n')
-  const outLines = scriptText.split('\n')
-  assert.equal(outLines[0] + '\n', header)
-  const bodyLines = outLines.slice(1)
-  assert.equal(bodyLines.length, refLines.length)
+  const refSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'reference/MTS3.js'))).digest('hex')
+  assert.equal(refSha, 'ef2ae6f801c7268b3ab8b6aef6b72f0e413fcb9ea23898399c266207f2c6d9b2')
 
-  const changed = []
-  for (let i = 0; i < refLines.length; i++) {
-    if (refLines[i] !== bodyLines[i]) changed.push(i)
+  assert.equal(scriptText.startsWith(header), true)
+  assert.equal(scriptText.slice(0, scriptText.indexOf('\n') + 1), header)
+  assert.equal(scriptText, transform(refText))
+
+  const allReplacements = [...replacements, ...iconReplacements, ...layoutReplacements]
+  for (const entry of allReplacements) {
+    assert.ok(Array.isArray(entry) && entry.length === 2, 'entry is a [from, to] pair')
+    assert.equal(typeof entry[0], 'string')
+    assert.ok(entry[0].length > 0, 'from is non-empty')
+    assert.equal(typeof entry[1], 'string')
+    assert.ok(entry[1].length > 0, 'to is non-empty')
   }
-  const allReplacements = [...replacements, ...iconReplacements]
-  const expectedChanged = allReplacements.map(([from]) => refLines.findIndex(l => l.includes(from))).sort((a, b) => a - b)
-  assert.deepEqual(changed, expectedChanged)
-  assert.equal(new Set(changed).size, allReplacements.length)
+  const allFrom = allReplacements.map(([from]) => from)
+  assert.equal(new Set(allFrom).size, allFrom.length, 'all from strings are unique across arrays')
 
-  let expected = refText
-  for (const [from, to] of allReplacements) expected = expected.replace(from, to)
-  assert.equal(bodyLines.join('\n'), expected)
+  let out = refText
+  for (const [from, to] of [...replacements, ...iconReplacements, ...layoutReplacements]) {
+    assert.equal(out.split(from).length, 2, `from occurs exactly once at application time: ${from.slice(0, 40)}`)
+    out = out.replace(from, to)
+  }
+  assert.equal(header + out, scriptText)
 
   assert.match(scriptText, /fm\.fileExists\(path\)/)
   assert.ok(scriptText.includes("'packleft-packages-v1.json'"))
   assert.ok(!scriptText.includes('mts-packages-v1.json'))
   assert.ok(scriptText.includes("console.log('PackLeft • '+t)"))
-  assert.ok(scriptText.includes("label(top,'PackLeft',17,red,true)"))
+  assert.ok(scriptText.includes("'PackLeft'"))
 })
 
 test('PackLeft.js body is syntactically valid as an async Scriptable script body', () => {
@@ -305,4 +311,255 @@ test('scan: recognizes SVG/use/aria-label infinity icons and shadow DOM', () => 
   assert.equal(r.data.net, '∞')
   assert.equal(r.data.min, '100')
   assert.equal(r.data.sms, '20')
+})
+
+test('parse: extracts balance, tariff, fee and chargeDate from screenshot layout', () => {
+  const { parse } = loadParserAndScanner()
+  const raw = 'УМНЫЙ БИЗНЕС М 200,50 ₽ Пополнить ∞ Интернет 2 839 мин. На 27 дней 996 SMS На 27 дней 150 ₽/мес 600 ₽ спишется 24 января'
+  const r = parse(raw)
+  assert.ok(r)
+  assert.equal(r.net, '∞')
+  assert.equal(r.min, '2 839')
+  assert.equal(r.sms, '996')
+  assert.equal(r.days.toLowerCase(), 'на 27 дней')
+  assert.equal(r.balance, '200,50 ₽')
+  assert.equal(r.tariff, 'УМНЫЙ БИЗНЕС М')
+  assert.equal(r.fee, '150 ₽/мес')
+  assert.equal(r.chargeDate, 'спишется 24 января')
+})
+
+test('parse: does not treat monthly fee or struck price without decimals as balance', () => {
+  const { parse } = loadParserAndScanner()
+  const r = parse('УМНЫЙ БИЗНЕС М ∞ Интернет 2 839 мин 996 SMS 150 ₽/мес 600 ₽ спишется 24 января')
+  assert.ok(r)
+  assert.equal(r.balance, '')
+  assert.equal(r.fee, '150 ₽/мес')
+  assert.equal(r.chargeDate, 'спишется 24 января')
+})
+
+test('parse: numeric GB with balance, tariff, fee and chargeDate', () => {
+  const { parse } = loadParserAndScanner()
+  const r = parse('МТС Бизнес 1 250,75 ₽ Интернет 12,5 ГБ 100 мин 20 SMS 350 ₽/мес спишется 3 февраля')
+  assert.ok(r)
+  assert.equal(r.net, '12,5 ГБ')
+  assert.equal(r.balance, '1 250,75 ₽')
+  assert.equal(r.fee, '350 ₽/мес')
+  assert.equal(r.chargeDate, 'спишется 3 февраля')
+  assert.ok(r.tariff.includes('Бизнес'))
+  assert.equal(r.tariff, 'МТС Бизнес')
+})
+
+test('parse: legacy card has empty new fields by default and never throws on empty input', () => {
+  const { parse } = loadParserAndScanner()
+  const r = parse('Интернет 10 ГБ 100 мин 20 SMS')
+  assert.ok(r)
+  assert.equal(r.balance, '')
+  assert.equal(r.tariff, '')
+  assert.equal(r.fee, '')
+  assert.equal(r.chargeDate, '')
+  assert.equal(parse(''), null)
+})
+
+test('scan: merges sibling header and fee strip around packages on lk.mts.ru without leaking PII in msg', () => {
+  const unlimitedIcon = new El('MAT-ICON', {
+    attrs: { role: 'img', 'data-mat-icon-name': 'unlimited', svgicon: 'unlimited', class: 'mat-icon' }
+  })
+  const internetCol = new El('DIV', { children: [unlimitedIcon, new El('DIV', { text: 'Интернет' })] })
+  const minCol = new El('DIV', { text: '2 839 мин. На 27 дней' })
+  const smsCol = new El('DIV', { children: [new El('SPAN', { text: '996 SMS' })] })
+  const header = new El('DIV', { text: 'УМНЫЙ БИЗНЕС М 200,50 ₽ Пополнить' })
+  const packages = new El('DIV', { children: [internetCol, minCol, smsCol] })
+  const footer = new El('DIV', { text: '150 ₽/мес 600 ₽ спишется 24 января' })
+  const wrapper = new El('DIV', { children: [header, packages, footer] })
+  const body = new El('BODY', { text: '+7 999 123-45-67', children: [wrapper] })
+
+  const { scan, parse } = loadParserAndScanner({ body })
+  const r = scan(parse)
+  assert.ok(r.data, `expected data, got ${JSON.stringify(r)}`)
+  assert.equal(r.data.net, '∞')
+  assert.equal(r.data.min, '2 839')
+  assert.equal(r.data.sms, '996')
+  assert.equal(r.data.balance, '200,50 ₽')
+  assert.equal(r.data.tariff, 'УМНЫЙ БИЗНЕС М')
+  assert.equal(r.data.fee, '150 ₽/мес')
+  assert.equal(r.data.chargeDate, 'спишется 24 января')
+  assert.ok(!r.msg.includes('УМНЫЙ') && !r.msg.includes('200,50'))
+  assert.ok(!r.msg.includes('999') && !r.msg.includes('123-45'))
+})
+
+const sampleWidgetData = {
+  net: '∞',
+  min: '2 839',
+  sms: '996',
+  days: 'на 27 дней',
+  balance: '200,50 ₽',
+  tariff: 'УМНЫЙ БИЗНЕС М',
+  fee: '150 ₽/мес',
+  chargeDate: 'спишется 24 января',
+  time: Date.now()
+}
+
+async function runWidgetScript({ config: cfg, fileExists = true, cacheData = sampleWidgetData, webViewData = sampleWidgetData }) {
+  const state = {
+    widgets: [],
+    allTextObjs: [],
+    setWidgetCalls: 0,
+    widgetSet: null,
+    completed: false
+  }
+
+  class MockStack {
+    constructor() {
+      this.texts = []
+      this.stacks = []
+      this.spacers = []
+      this.vertical = false
+      this.paddings = null
+    }
+    layoutVertically() { this.vertical = true }
+    addSpacer(n) { this.spacers.push(n === undefined ? null : n) }
+    addStack() {
+      const s = new MockStack()
+      this.stacks.push(s)
+      return s
+    }
+    addText(t) {
+      const item = { t, font: null, textColor: null, lineLimit: null, minimumScaleFactor: null }
+      this.texts.push(item)
+      state.allTextObjs.push(item)
+      return item
+    }
+    setPadding(top, left, bottom, right) {
+      this.paddings = [top, left, bottom, right]
+    }
+    async presentSmall() { this.presentedSmall = true; state.presentSmallCount = (state.presentSmallCount || 0) + 1 }
+    async presentMedium() { this.presentedMedium = true; state.presentMediumCount = (state.presentMediumCount || 0) + 1 }
+  }
+
+  class MockListWidget extends MockStack {
+    constructor() {
+      super()
+      state.widgets.push(this)
+    }
+  }
+
+  class MockColor {
+    constructor(hex) { this.hex = hex }
+    static dynamic(a, b) { return { light: a, dark: b } }
+  }
+
+  class MockDateFormatter {
+    constructor() { this.dateFormat = '' }
+    string(d) {
+      const dt = d instanceof Date ? d : new Date(d)
+      const pad = n => String(n).padStart(2, '0')
+      const hm = `${pad(dt.getHours())}:${pad(dt.getMinutes())}`
+      if (this.dateFormat === 'HH:mm') return hm
+      return `${pad(dt.getDate())}.${pad(dt.getMonth() + 1)} ${hm}`
+    }
+  }
+
+  const fm = {
+    documentsDirectory: () => '/mock/docs',
+    joinPath: (a, b) => `${a}/${b}`,
+    fileExists: () => fileExists,
+    readString: () => JSON.stringify(cacheData),
+    writeString: () => {}
+  }
+
+  class MockWebView {
+    async loadHTML() {}
+    async loadURL() {}
+    async present() {}
+    async evaluateJavaScript() {
+      return JSON.stringify({ data: webViewData })
+    }
+  }
+
+  const context = vm.createContext({
+    config: cfg,
+    args: {},
+    location: { protocol: 'https:', hostname: 'lk.mts.ru' },
+    document: { body: null },
+    FileManager: { local: () => fm },
+    ListWidget: MockListWidget,
+    Color: MockColor,
+    Font: { boldSystemFont: n => ({ bold: true, size: n }), systemFont: n => ({ bold: false, size: n }) },
+    DateFormatter: MockDateFormatter,
+    Script: {
+      name: () => 'PackLeft',
+      setWidget: w => { state.setWidgetCalls++; state.widgetSet = w },
+      complete: () => { state.completed = true }
+    },
+    Timer: { schedule: () => ({ invalidate() {} }) },
+    WebView: MockWebView,
+    Alert: class {
+      addTextField() {}
+      addAction() {}
+      addCancelAction() {}
+      async presentAlert() { return -1 }
+    },
+    console: { log() {}, error() {} }
+  })
+
+  await vm.runInContext('(async()=>{\n' + scriptText + '\n})()', context)
+  state.texts = state.allTextObjs.map(x => x.t)
+  return state
+}
+
+test('widget: renders small 2x2 and medium 4x2 layouts with all fields and no undefined text', async () => {
+  for (const family of ['small', 'medium']) {
+    const st = await runWidgetScript({
+      config: { runsInWidget: true, runsInApp: false, widgetFamily: family },
+      fileExists: true
+    })
+    assert.equal(st.setWidgetCalls, 1)
+    assert.equal(st.completed, true)
+    assert.ok(st.texts.length > 0)
+    for (const t of st.texts) {
+      assert.equal(typeof t, 'string')
+      assert.ok(!t.includes('undefined'), `unexpected undefined in text: ${t}`)
+    }
+    for (const expected of [
+      sampleWidgetData.tariff,
+      sampleWidgetData.balance,
+      sampleWidgetData.fee,
+      sampleWidgetData.chargeDate,
+      sampleWidgetData.net,
+      sampleWidgetData.min,
+      sampleWidgetData.sms
+    ]) {
+      assert.ok(st.texts.includes(expected), `${family} layout missing text ${expected}; got ${JSON.stringify(st.texts)}`)
+    }
+    assert.ok(!st.presentSmallCount && !st.presentMediumCount, `${family} widget mode should not present modal preview`)
+  }
+})
+
+test('widget: old cache without new fields renders safe defaults without undefined', async () => {
+  const fmData = { net: '10 ГБ', min: '100', sms: '20', days: '', time: Date.now() }
+  const st = await runWidgetScript({
+    config: { runsInWidget: true, runsInApp: false, widgetFamily: 'small' },
+    fileExists: true,
+    cacheData: fmData
+  })
+  assert.equal(st.setWidgetCalls, 1)
+  assert.ok(st.texts.includes('—'))
+  assert.ok(st.texts.includes('МТС · PackLeft'))
+  for (const t of st.texts) assert.ok(!String(t).includes('undefined'))
+})
+
+test('widget: app-mode small run presents small widget via presentSmall', async () => {
+  const st = await runWidgetScript({
+    config: { runsInApp: true, runsInWidget: false, widgetFamily: null },
+    fileExists: false,
+    webViewData: sampleWidgetData
+  })
+  assert.equal(st.setWidgetCalls, 1)
+  assert.equal(st.presentSmallCount, 1)
+  assert.ok(!st.presentMediumCount)
+  assert.equal(st.completed, true)
+  for (const t of st.texts) {
+    assert.equal(typeof t, 'string')
+    assert.ok(!t.includes('undefined'))
+  }
 })
