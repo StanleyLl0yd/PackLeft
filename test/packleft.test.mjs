@@ -6,7 +6,7 @@ import vm from 'node:vm'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { transform, replacements } from '../scripts/build.mjs'
+import { transform, replacements, zipStore, resolveTimestampMs } from '../scripts/build.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const header = '// PackLeft — remaining packages widget for Scriptable (AGPL-3.0-only)\n'
@@ -105,11 +105,16 @@ function readZipEntries(buf) {
     const localOffset = buf.readUInt32LE(pos + 42)
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8')
     assert.equal(buf.readUInt32LE(localOffset), 0x04034b50)
+    const dosTime = buf.readUInt16LE(pos + 12)
+    const dosDate = buf.readUInt16LE(pos + 14)
     const lNameLen = buf.readUInt16LE(localOffset + 26)
     const lExtraLen = buf.readUInt16LE(localOffset + 28)
+    const localExtra = buf.subarray(localOffset + 30 + lNameLen, localOffset + 30 + lNameLen + lExtraLen)
     const dataStart = localOffset + 30 + lNameLen + lExtraLen
     assert.equal(method, 0, 'stored entry')
-    entries.push({ name, data: buf.subarray(dataStart, dataStart + compressedSize) })
+    assert.equal(buf.readUInt16LE(localOffset + 10), dosTime)
+    assert.equal(buf.readUInt16LE(localOffset + 12), dosDate)
+    entries.push({ name, data: buf.subarray(dataStart, dataStart + compressedSize), dosTime, dosDate, localExtra })
     pos += 46 + nameLen + extraLen + commentLen
   }
   return entries
@@ -164,6 +169,31 @@ test('build is reproducible, syncs root script and zip contains only PackLeft.js
 
   const sha = buf => crypto.createHash('sha256').update(buf).digest('hex')
   assert.equal(sums1, `${sha(entries[0].data)}  PackLeft.js\n${sha(zip2)}  PackLeft.zip\n`)
+})
+
+test('zip entries carry a current timestamp (DOS date + UT extra field), never 1980-01-01', () => {
+  const nowMs = resolveTimestampMs()
+  const pinned = zipStore([{ name: 'a.txt', data: Buffer.from('hi') }], Date.UTC(2026, 11, 28, 12, 34, 56))
+  for (const e of readZipEntries(pinned)) {
+    const year = (e.dosDate >> 9) + 1980
+    const month = (e.dosDate >> 5) & 0xf
+    const day = e.dosDate & 0x1f
+    assert.equal(year, 2026)
+    assert.equal(month, 12)
+    assert.equal(day, 28)
+    assert.ok(e.dosTime > 0)
+    assert.equal(e.localExtra.readUInt16LE(0), 0x5455)
+    const utSec = e.localExtra.readUInt32LE(5)
+    assert.equal(new Date(utSec * 1000).toISOString().slice(0, 10), '2026-12-28')
+  }
+
+  execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs')])
+  const zip = fs.readFileSync(path.join(root, 'dist/PackLeft.zip'))
+  for (const e of readZipEntries(zip)) {
+    assert.ok((e.dosDate >> 9) + 1980 >= 2026, 'zip entry year is current, not 1980')
+    const utSec = e.localExtra.readUInt32LE(5)
+    assert.ok(Math.abs(utSec * 1000 - nowMs) < 60_000, 'UT mtime is close to build time')
+  }
 })
 
 test('parse: MTS3 proven formats and edge cases', () => {
