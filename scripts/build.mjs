@@ -23,9 +23,198 @@ export const iconReplacements = [
   ]
 ]
 
+export const layoutReplacements = [
+  [
+    `  return {net:unlimited?'∞':net.length?net[0][1].replace('.',',')+' '+net[0][2].toUpperCase():'—',
+    min:min[0][1],sms:sms[0][1],days:days.length>=2&&days.every(x=>x===days[0])?days[0]:'',time:Date.now()}`,
+
+
+    `  const bm=s.match(/\\d[\\d \\u00a0]*[,.]\\d{2}\\s*(?:₽|руб\\.?)(?![а-яё])/i)
+  let balance='',balIndex=-1
+  if(bm){balance=bm[0].replace(/[\\s\\u00a0]+/g,' ').replace(/\\s*(?:₽|руб\\.?)$/i,' ₽').trim();balIndex=bm.index}
+  else{
+    const bf=s.match(/баланс\\s*[:№]?\\s*(\\d[\\d \\u00a0]*(?:[,.]\\d{1,2})?)\\s*(?:₽|руб\\.?)/i)
+    if(bf){balance=bf[1].replace(/[\\s\\u00a0]+/g,' ').trim()+' ₽';balIndex=bf.index}
+  }
+  const fmatch=s.match(/(\\d[\\d ]*)\\s*(?:₽|руб\\.?)\\s*\\/\\s*мес/i)
+  const fee=fmatch?fmatch[1].replace(/\\s+/g,' ').trim()+' ₽/мес':''
+  const cmatch=s.match(/(?:спишется|следующее списание|дата списания)\\s*[:—-]?\\s*(\\d{1,2}\\s+[а-яё]+(?:\\s+\\d{4})?)/i)
+  let chargeDate=''
+  if(cmatch){const p=cmatch[1].replace(/\\s+/g,' ').trim().split(' ');chargeDate='спишется '+p[0]+' '+(p[1]||'').toLowerCase()+(p[2]?' '+p[2]:'')}
+  let tariff=''
+  const tm=s.match(/тариф(?![а-яё])\\s*[:\\-]?\\s*[«"]?([А-Яа-яЁёA-Za-z0-9 №\\-]{2,36})[»"]?/i)
+  if(tm){
+    let t=tm[1].split(/пополнить|баланс|интернет|трафик|спиш|мин(?:ут[аы]?)?(?![а-яё])|sms|смс|∞/i)[0]
+    t=t.trim().replace(/^[\\s|–—\\-:«"]+|[\\s|–—\\-:»"]+$/g,'').replace(/\\s+\\d{2,}$/,'').trim()
+    if(t.length>=2&&t.length<=36&&!/пополнить|баланс|интернет|спиш|мин|sms|смс|₽|руб/i.test(t))tariff=t
+  }
+  if(!tariff&&balance&&balIndex>=0){
+    let t=s.slice(0,balIndex).replace(/^[\\s|–—\\-:]+|[\\s|–—\\-:]+$/g,'')
+    let prev=''
+    while(prev!==t){
+      prev=t
+      t=t.replace(/^(?:остатки\\s+пакетов|мой\\s+мтс|мой\\s+тариф|личный\\s+кабинет|тариф)(?![а-яё])\\s*[:–—\\-|·]?\\s*/i,'').trim()
+    }
+    if(/^мтс$/i.test(t))t=''
+    t=t.replace(/^[\\s|–—\\-:]+|[\\s|–—\\-:]+$/g,'').trim()
+    if(t.length>=2&&t.length<=36&&/[а-яёa-z]/i.test(t)&&!/пополнить|баланс|остатк|интернет|трафик|мин|sms|смс|₽|руб|спиш|пакет|трафика/i.test(t))tariff=t
+  }
+  return {net:unlimited?'∞':net.length?net[0][1].replace('.',',')+' '+net[0][2].toUpperCase():'—',
+    min:min[0][1],sms:sms[0][1],days:days.length>=2&&days.every(x=>x===days[0])?days[0]:'',time:Date.now(),
+    balance:balance,tariff:tariff,fee:fee,chargeDate:chargeDate}`
+  ],
+  [
+    `      const d=parse(t+(inf?' ∞':''))
+      if(!d)continue
+      const key=[d.min,d.sms,d.net].join('|')
+      if(!found.has(key)||d.days)found.set(key,d)`,
+    `      const d=parse(t+(inf?' ∞':''))
+      if(!d)continue
+      for(let scope=node,up=0;scope&&up<6;up++,scope=scope.parentElement){
+        const st=(scope.innerText||scope.textContent||'').replace(/\\s+/g,' ').trim()
+        if(!st||st.length>1200)break
+        if(!/интернет|трафик/i.test(st))continue
+        const extra=parse(st)
+        if(extra){
+          for(const k of ['tariff','balance','fee','chargeDate','days'])if(!d[k]&&extra[k])d[k]=extra[k]
+        }else{
+          if(!d.balance){const bm=st.match(/\\d[\\d \\u00a0]*[,.]\\d{2}\\s*(?:₽|руб\\.?)(?![а-яё])/i)||st.match(/баланс\\s*[:№]?\\s*\\d[\\d \\u00a0]*(?:[,.]\\d{1,2})?\\s*(?:₽|руб\\.?)/i);if(bm)d.balance=bm[0].replace(/баланс\\s*[:№]?\\s*/i,'').replace(/[\\s\\u00a0]+/g,' ').replace(/\\s*(?:₽|руб\\.?)$/i,' ₽').trim()}
+          if(!d.tariff&&d.balance){const bi=st.indexOf(d.balance);if(bi>0){let t=st.slice(0,bi).replace(/^[\\s|–—\\-:]+|[\\s|–—\\-:]+$/g,''),prev='';while(prev!==t){prev=t;t=t.replace(/^(?:остатки\\s+пакетов|мой\\s+мтс|мой\\s+тариф|личный\\s+кабинет|тариф)(?![а-яё])\\s*[:–—\\-|·]?\\s*/i,'').trim()}if(/^мтс$/i.test(t))t='';t=t.replace(/^[\\s|–—\\-:]+|[\\s|–—\\-:]+$/g,'').trim();if(t.length>=2&&t.length<=36&&/[а-яёa-z]/i.test(t)&&!/пополнить|баланс|остатк|интернет|трафик|мин|sms|смс|₽|руб|спиш|пакет|трафика/i.test(t))d.tariff=t}}
+          if(!d.fee){const fm=st.match(/(\\d[\\d ]*)\\s*(?:₽|руб\\.?)\\s*\\/\\s*мес/i);if(fm)d.fee=fm[1].trim()+' ₽/мес'}
+          if(!d.chargeDate){const cm=st.match(/(?:спишется|следующее списание|дата списания)\\s*[:—-]?\\s*(\\d{1,2}\\s+[а-яё]+(?:\\s+\\d{4})?)/i);if(cm){const p=cm[1].replace(/\\s+/g,' ').trim().split(' ');d.chargeDate='спишется '+p[0]+' '+(p[1]||'').toLowerCase()+(p[2]?' '+p[2]:'')}}
+        }
+      }
+      const key=[d.min,d.sms,d.net].join('|')
+      if(!found.has(key))found.set(key,d)
+      else{
+        const prev=found.get(key),keep=d.days&&!prev.days?d:prev,other=keep===d?prev:d
+        for(const k of ['tariff','balance','fee','chargeDate','days'])keep[k]=keep[k]||other[k]||''
+        found.set(key,keep)
+      }`
+  ],
+  [
+    'w.setPadding(14,16,13,16)',
+    "const small=config.widgetFamily?config.widgetFamily==='small':true"
+  ],
+  [
+    `const top=w.addStack()
+label(top,'PackLeft',17,red,true)
+top.addSpacer()
+label(top,data?.days || 'Остатки пакетов',13,gray)
+w.addSpacer()
+if(data){
+  const row=w.addStack()
+  for(const [name,val] of [['Интернет',data.net],['Минуты',data.min],['SMS',data.sms]]){
+    if(name!=='Интернет')row.addSpacer()
+    const col=row.addStack()
+    col.layoutVertically()
+    label(col,val,25,ink,true)
+    col.addSpacer(2)
+    label(col,name,13,gray)
+  }
+  w.addSpacer()
+  const df=new DateFormatter()
+  df.dateFormat='dd.MM HH:mm'
+  label(w,(fresh?'Обновлено  ':'Кэш  ')+df.string(new Date(data.time))+(fresh?'':'   ·   Нажмите для входа'),12,fresh?gray:red)
+}else{
+  label(w,'Нажмите для входа в МТС',17,ink,true)
+  w.addSpacer()
+  label(w,'Дождитесь остатков и закройте окно',12,gray)
+}`,
+    `const bal=data&&data.balance?data.balance:'—'
+const tariff=data&&data.tariff?data.tariff:''
+const fee=data&&data.fee?data.fee:''
+const charge=data&&data.chargeDate?data.chargeDate:''
+const daysTxt=data&&data.days?data.days.charAt(0).toUpperCase()+data.days.slice(1):''
+if(!data){
+  w.setPadding(small?11:12,small?13:16,small?10:11,small?13:16)
+  const top=w.addStack()
+  label(top,'PackLeft',small?13:15,red,true)
+  w.addSpacer(small?4:6)
+  label(w,'Нажмите для входа в МТС',small?14:17,ink,true)
+  w.addSpacer(small?3:4)
+  label(w,'Дождитесь остатков и закройте окно',small?10:12,gray).minimumScaleFactor=0.55
+}else if(small){
+  w.setPadding(11,13,10,13)
+  const topRow=w.addStack()
+  label(topRow,tariff||'МТС · PackLeft',10.5,red,true).minimumScaleFactor=0.6
+  w.addSpacer(2)
+  label(w,bal,22,ink,true)
+  w.addSpacer(4)
+  const row=w.addStack()
+  for(const [name,val] of [['Интернет',data.net],['Минуты',data.min],['SMS',data.sms]]){
+    if(name!=='Интернет')row.addSpacer()
+    const col=row.addStack()
+    col.layoutVertically()
+    label(col,val,15,ink,true)
+    col.addSpacer(1)
+    label(col,name,8.5,gray).minimumScaleFactor=0.55
+  }
+  if(fee){
+    w.addSpacer(4)
+    label(w,fee,10.5,ink,true)
+  }
+  if(charge){
+    w.addSpacer(fee?1:4)
+    label(w,charge,9.5,gray)
+  }
+  w.addSpacer(3)
+  const df=new DateFormatter()
+  df.dateFormat='HH:mm'
+  label(w,fresh?'Обновлено '+df.string(new Date(data.time||Date.now())):'Кэш '+df.string(new Date(data.time||Date.now()))+' · нажмите',fresh?9:8.5,fresh?gray:red).minimumScaleFactor=0.6
+}else{
+  w.setPadding(12,16,11,16)
+  const top=w.addStack()
+  label(top,'PackLeft',15,red,true)
+  top.addSpacer()
+  label(top,tariff||daysTxt||'Остатки пакетов',11.5,gray,true).minimumScaleFactor=0.6
+  w.addSpacer(6)
+  const mid=w.addStack()
+  const leftCol=mid.addStack()
+  leftCol.layoutVertically()
+  label(leftCol,bal,24,ink,true)
+  if(fee){
+    leftCol.addSpacer(2)
+    label(leftCol,fee,11.5,ink,true)
+  }
+  if(charge){
+    leftCol.addSpacer(2)
+    label(leftCol,charge,10.5,gray)
+  }
+  if(!fee&&!charge&&daysTxt){
+    leftCol.addSpacer(2)
+    label(leftCol,daysTxt,11,gray)
+  }
+  mid.addSpacer()
+  const row=mid.addStack()
+  for(const [name,val] of [['Интернет',data.net],['Минуты',data.min],['SMS',data.sms]]){
+    if(name!=='Интернет')row.addSpacer()
+    const col=row.addStack()
+    col.layoutVertically()
+    label(col,val,20,ink,true)
+    col.addSpacer(2)
+    label(col,name,11,gray)
+  }
+  w.addSpacer(6)
+  const bot=w.addStack()
+  if(daysTxt){
+    label(bot,daysTxt,10.5,gray)
+    bot.addSpacer()
+  }
+  const df=new DateFormatter()
+  df.dateFormat='dd.MM HH:mm'
+  label(bot,(fresh?'Обновлено ':'Кэш ')+df.string(new Date(data.time||Date.now()))+(fresh?'':' · Нажмите для входа'),11,fresh?gray:red)
+}`
+  ],
+  [
+    'if(config.runsInApp)await w.presentMedium()',
+    'if(config.runsInApp){if(small)await w.presentSmall();else await w.presentMedium()}'
+  ]
+]
+
 export function transform(reference) {
   let out = reference
-  for (const [from, to] of [...replacements, ...iconReplacements]) {
+  for (const [from, to] of [...replacements, ...iconReplacements, ...layoutReplacements]) {
     if (out.split(from).length !== 2) throw new Error(`Expected exactly one occurrence of ${from}`)
     out = out.replace(from, to)
   }
