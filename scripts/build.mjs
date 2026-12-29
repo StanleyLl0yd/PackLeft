@@ -323,9 +323,9 @@ function crc32(buf) {
 
 function dosDateTime(ms) {
   const d = new Date(ms)
-  const year = Math.max(1980, Math.min(2107, d.getFullYear()))
-  const dosTime = ((d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2)) >>> 0
-  const dosDate = (((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) >>> 0
+  const year = Math.max(1980, Math.min(2107, d.getUTCFullYear()))
+  const dosTime = ((d.getUTCHours() << 11) | (d.getUTCMinutes() << 5) | Math.floor(d.getUTCSeconds() / 2)) >>> 0
+  const dosDate = (((year - 1980) << 9) | ((d.getUTCMonth() + 1) << 5) | d.getUTCDate()) >>> 0
   return { dosTime, dosDate }
 }
 

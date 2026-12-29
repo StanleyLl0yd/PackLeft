@@ -564,9 +564,13 @@ async function runWidgetScript({
       state.loadURLs.push(u)
     }
     async present() { state.presentCalls++ }
-    async evaluateJavaScript(js) {
+    async evaluateJavaScript(js, useCallback) {
       if (typeof js === 'string' && (js.startsWith('new Promise(') || js.startsWith('setTimeout('))) {
         state.pauses++
+        if (useCallback && js.includes('new Promise(')) {
+          // Старый код без completion() в WebView с useCallback=true зависает / не вызывает completion
+          throw new Error('Scriptable evaluation timeout: completion() was never called')
+        }
         if (timerMode === 'real-fast') await new Promise(r => setTimeout(r, 25))
         return true
       }
