@@ -565,7 +565,7 @@ async function runWidgetScript({
     }
     async present() { state.presentCalls++ }
     async evaluateJavaScript(js) {
-      if (typeof js === 'string' && js.startsWith('new Promise(')) {
+      if (typeof js === 'string' && (js.startsWith('new Promise(') || js.startsWith('setTimeout('))) {
         state.pauses++
         if (timerMode === 'real-fast') await new Promise(r => setTimeout(r, 25))
         return true

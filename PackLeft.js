@@ -116,7 +116,7 @@ async function limited(task,ms){
   }finally{if(timer)timer.invalidate()}
 }
 async function pause(view,ms){
-  try{await view.evaluateJavaScript('new Promise(r=>setTimeout(()=>r(true),'+ms+'))',true)}catch(e){}
+  try{await view.evaluateJavaScript('setTimeout(()=>completion(true),'+ms+')',true)}catch(e){}
 }
 async function readPage(view) {
   const js='JSON.stringify(('+scan.toString()+')('+parse.toString()+'))'
